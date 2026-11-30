@@ -38,6 +38,11 @@ void registerWithRelay();  // forward declaration
 constexpr const char *kApPassword = "dmds3setup";
 constexpr const char *kFwVersion = "0.5.3";
 constexpr const char *kDefaultOtaKey = "dmds3ota";  // change it with POST /api/otakey?old=..&new=.. (see the page)
+// Default Cloudflare relay baked into the firmware so a freshly-flashed or
+// factory-reset gift device dials the relay and self-registers with no manual
+// POST /api/relay step. Overridable at runtime via POST /api/relay (saved to
+// NVS as "relayhost"); this constant is only used when none is saved.
+constexpr const char *kDefaultRelayHost = "ledmatrix-relay.narberthfire.workers.dev";
 
 String macTag() {
   const uint64_t mac = ESP.getEfuseMac();  // valid before WiFi starts (WiFi.macAddress() is zero until then)
@@ -475,7 +480,10 @@ String apPassword() { return kApPassword; }
 String relayHost() {
   Preferences p;
   p.begin("dmd", true);
-  String h = p.getString("relayhost", "");
+  // Fall back to the firmware's baked-in default so a fresh device connects
+  // and self-registers with zero manual setup. An explicit POST /api/relay
+  // with a host overrides it; setting it to a non-default value persists.
+  String h = p.getString("relayhost", kDefaultRelayHost);
   p.end();
   return h;
 }
