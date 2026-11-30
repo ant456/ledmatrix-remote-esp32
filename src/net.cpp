@@ -9,6 +9,7 @@
 #include <DNSServer.h>
 #include <ESPAsyncWebServer.h>
 #include <ESPmDNS.h>
+#include <HTTPClient.h>
 #include <Preferences.h>
 #include <Update.h>
 #include <WiFi.h>
@@ -30,6 +31,9 @@ bool started = false;
 bool mdnsUp = false;
 String apName;
 net::ProvState provState = net::ProvState::Booting;
+bool g_relayRegistered = false;
+uint32_t g_relayRegisterAttempt = 0;
+void registerWithRelay();  // forward declaration
 
 constexpr const char *kApPassword = "dmds3setup";
 constexpr const char *kFwVersion = "0.5.3";
@@ -283,7 +287,9 @@ void setupRoutes() {
     const String host = r->hasParam("host", true) ? r->getParam("host", true)->value() : "";
     prefs.begin("dmd", false);
     prefs.putString("relayhost", host);
+    prefs.putBool("relayreg", false);  // force re-registration with new host
     prefs.end();
+    g_relayRegistered = false;  // reset runtime flag too
     r->send(200, "text/plain", "ok, restarting to apply it");
     g_state.restartAt = millis() + 600;
   });
@@ -411,6 +417,7 @@ void begin() {
   prefs.begin("dmd", true);
   savedSsid = prefs.getString("ssid", "");
   savedPass = prefs.getString("pass", "");
+  g_relayRegistered = prefs.getBool("relayreg", false);
   prefs.end();
 
   WiFi.persistent(false);
@@ -444,6 +451,8 @@ void loop(uint32_t now) {
     if (WiFi.status() == WL_CONNECTED) {
       startMdns();
       provState = net::ProvState::Running;
+      // Try to self-register with relay if configured
+      ::registerWithRelay();
     } else if (now - connectStart > 25000) {
       dbg.println("net: could not join the network, starting hotspot");
       startAp();
@@ -453,6 +462,7 @@ void loop(uint32_t now) {
     // auto-reconnect finally succeeded) the device is no longer "stuck"
     // provisioning -- the web UI and provisioning screen both watch this.
     provState = net::ProvState::Running;
+    ::registerWithRelay();
   }
 }
 
@@ -471,6 +481,47 @@ String relayHost() {
 }
 String setupUrl() { return "http://" + WiFi.softAPIP().toString() + "/"; }
 }  // namespace net
+
+namespace {
+
+void registerWithRelay() {
+  if (g_relayRegistered) return;
+  String host = net::relayHost();
+  if (host.length() == 0) return;  // no relay configured
+
+  // Only try once every 30 seconds to avoid hammering the relay
+  uint32_t now = millis();
+  if (g_relayRegisterAttempt && now - g_relayRegisterAttempt < 30000) return;
+  g_relayRegisterAttempt = now;
+
+  String deviceId = identity::deviceId();
+  String token = identity::token();
+  if (deviceId.length() == 0 || token.length() == 0) return;
+
+  HTTPClient http;
+  http.setInsecure();  // Cloudflare TLS cert not in Arduino CA bundle
+  String url = "https://" + host + "/api/device/register";
+  http.begin(url);
+  http.addHeader("Content-Type", "application/json");
+  String payload = "{\"device_id\":\"" + deviceId + "\",\"token\":\"" + token + "\"}";
+  int code = http.POST(payload);
+  if (code == 200) {
+    dbg.printf("net: relay self-registration OK for %s\n", deviceId.c_str());
+    g_relayRegistered = true;
+    // Mark as registered in NVS so we don't retry on next boot
+    Preferences p;
+    p.begin("dmd", false);
+    p.putBool("relayreg", true);
+    p.end();
+  } else {
+    dbg.printf("net: relay self-registration failed (%d): %s\n", code, http.errorToString(code).c_str());
+  }
+  http.end();
+}
+
+// --- end relay self-registration ---
+
+}  // namespace
 
 namespace net {
 void setRouteHook(void (*fn)(AsyncWebServer *)) { routeHook = fn; }
