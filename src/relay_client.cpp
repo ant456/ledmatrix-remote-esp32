@@ -219,12 +219,10 @@ void begin(Display *display, const char *host, const char *deviceId, const char 
     return;
   }
   const String path = String("/ws/") + deviceId + "?role=device&token=" + token;
-  // No fingerprint/CA given: the library falls back to WiFiClientSecure's
-  // setInsecure() (TLS encryption without certificate validation). Fine for
-  // a first pass -- the per-device token is still required to join this
-  // device's relay session -- but worth hardening later (pin Cloudflare's
-  // CA bundle) since it doesn't protect against an active MITM.
-  ws.beginSSL(host, 443, path.c_str());
+  // WebSocketsClient's beginSSL() doesn't call setInsecure() for ESP32 when no
+  // fingerprint/CA is provided (library bug). Use beginSslWithCA(NULL) instead
+  // which triggers the setInsecure() path in the library's loop().
+  ws.beginSslWithCA(host, 443, path.c_str(), nullptr);
   ws.onEvent(onEvent);
   ws.setReconnectInterval(3000);
   ws.enableHeartbeat(15000, 3000, 2);
