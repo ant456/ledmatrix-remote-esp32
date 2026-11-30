@@ -1,13 +1,72 @@
 #include "backend_hub75.h"
 
-// Huidu HD-WF2 HUB75 pins (from WLED's HD-WF2 support, verified on this unit).
-static constexpr int R1_PIN = 2, G1_PIN = 6, B1_PIN = 10;
-static constexpr int R2_PIN = 3, G2_PIN = 7, B2_PIN = 11;
-static constexpr int A_PIN = 39, B_PIN = 38, C_PIN = 37, D_PIN = 36, E_PIN = 21;
-static constexpr int LAT_PIN = 33, OE_PIN = 35, CLK_PIN = 34;
+// HUB75 pin map. The defaults below are the Huidu HD-WF2 (ESP32-S3) board
+// values (from WLED's HD-WF2 support, verified on that unit), so [env:hdwf2]
+// builds exactly as before. Any of them can be overridden per-board with -D
+// flags in platformio.ini -- see [env:esp32custom], which drives a HUB75 cable
+// from a generic classic ESP32 using the library's reference pinout. E_PIN=-1
+// means "not used" (1/16-scan 64x32 panels address rows with A..D only).
+#ifndef HUB75_R1_PIN
+#define HUB75_R1_PIN 2
+#endif
+#ifndef HUB75_G1_PIN
+#define HUB75_G1_PIN 6
+#endif
+#ifndef HUB75_B1_PIN
+#define HUB75_B1_PIN 10
+#endif
+#ifndef HUB75_R2_PIN
+#define HUB75_R2_PIN 3
+#endif
+#ifndef HUB75_G2_PIN
+#define HUB75_G2_PIN 7
+#endif
+#ifndef HUB75_B2_PIN
+#define HUB75_B2_PIN 11
+#endif
+#ifndef HUB75_A_PIN
+#define HUB75_A_PIN 39
+#endif
+#ifndef HUB75_B_PIN
+#define HUB75_B_PIN 38
+#endif
+#ifndef HUB75_C_PIN
+#define HUB75_C_PIN 37
+#endif
+#ifndef HUB75_D_PIN
+#define HUB75_D_PIN 36
+#endif
+#ifndef HUB75_E_PIN
+#define HUB75_E_PIN 21
+#endif
+#ifndef HUB75_LAT_PIN
+#define HUB75_LAT_PIN 33
+#endif
+#ifndef HUB75_OE_PIN
+#define HUB75_OE_PIN 35
+#endif
+#ifndef HUB75_CLK_PIN
+#define HUB75_CLK_PIN 34
+#endif
 
-// Panels: two 64x32 modules chained -> 128x32.
-static constexpr int PANEL_W = 64, PANEL_H = 32, PANEL_CHAIN = 2;
+#ifndef HUB75_PANEL_W
+#define HUB75_PANEL_W 64
+#endif
+#ifndef HUB75_PANEL_H
+#define HUB75_PANEL_H 32
+#endif
+#ifndef HUB75_PANEL_CHAIN
+#define HUB75_PANEL_CHAIN 2
+#endif
+
+static constexpr int R1_PIN = HUB75_R1_PIN, G1_PIN = HUB75_G1_PIN, B1_PIN = HUB75_B1_PIN;
+static constexpr int R2_PIN = HUB75_R2_PIN, G2_PIN = HUB75_G2_PIN, B2_PIN = HUB75_B2_PIN;
+static constexpr int A_PIN = HUB75_A_PIN, B_PIN = HUB75_B_PIN, C_PIN = HUB75_C_PIN, D_PIN = HUB75_D_PIN,
+                     E_PIN = HUB75_E_PIN;
+static constexpr int LAT_PIN = HUB75_LAT_PIN, OE_PIN = HUB75_OE_PIN, CLK_PIN = HUB75_CLK_PIN;
+
+// Panels: two 64x32 modules chained -> 128x32 (must match display.h's DMD_W/DMD_H).
+static constexpr int PANEL_W = HUB75_PANEL_W, PANEL_H = HUB75_PANEL_H, PANEL_CHAIN = HUB75_PANEL_CHAIN;
 
 // ZeDMD's rgbOrder table: for each mode, which of the board's three colour pins (0=R1, 1=G1, 2=B1) the
 // panel's red, green and blue inputs are driven from.
