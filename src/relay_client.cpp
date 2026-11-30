@@ -2,6 +2,7 @@
 
 #include <ArduinoJson.h>
 #include <Arduino.h>
+#include <Preferences.h>
 #include <Update.h>
 #include <WebSocketsClient.h>
 #include <mbedtls/base64.h>
@@ -19,6 +20,16 @@ WebSocketsClient ws;
 Display *g_display = nullptr;
 uint32_t g_lastFrameMs = 0;
 bool g_started = false;
+
+// Reassembly buffer for a frame split across WStype_FRAGMENT_BIN_START /
+// _FRAGMENT / _FRAGMENT_FIN events. The RGB888 frame format (128*32*3 =
+// 12288 bytes) crosses whatever size Cloudflare's WebSocket forwarding
+// fragments at on the way to this client -- the old RGB565 format
+// (8192 bytes) apparently didn't, which is why this was invisible until
+// now. frame_receiver.cpp's AsyncWebSocket already has to do the same
+// reassembly for the LAN path (via info->index/info->final); this mirrors
+// that for the relay path.
+std::vector<uint8_t> g_frameBuf;
 
 // OTA-over-the-relay state (see also net.cpp's HTTP OTA handler, which this
 // mirrors: same Update library, same dual-partition safety net -- a failed
@@ -135,6 +146,15 @@ void handleControlMessage(const uint8_t *payload, size_t length) {
     }
     applyBrightness((uint8_t)level, true);
     sendAck("brightness_ack", true, "brightness set", (size_t)level);
+  } else if (strcmp(type, "factory_reset") == 0) {
+    dbg.println("relay_client: factory reset requested via relay");
+    sendAck("factory_reset_ack", true, "wiping prefs and restarting");
+    delay(300);  // let the ack get sent before tearing down
+    Preferences p;
+    p.begin("dmd", false);
+    p.clear();
+    p.end();
+    ESP.restart();
   } else if (strcmp(type, "ota_start") == 0) {
     handleOtaStart(doc);
   } else if (strcmp(type, "ota_chunk") == 0) {
@@ -144,6 +164,17 @@ void handleControlMessage(const uint8_t *payload, size_t length) {
   } else {
     dbg.printf("relay_client: unknown control message type '%s'\n", type);
   }
+}
+
+void applyFrame(const uint8_t *data, size_t length) {
+  if (!g_display) return;
+  const size_t expected = (size_t)g_display->width() * g_display->height() * 3;  // RGB888
+  if (length != expected) {
+    dbg.printf("relay_client: dropping %u-byte frame (expected %u)\n", (unsigned)length, (unsigned)expected);
+    return;
+  }
+  g_display->showRGB888(data);
+  g_lastFrameMs = millis();
 }
 
 void onEvent(WStype_t type, uint8_t *payload, size_t length) {
@@ -159,17 +190,22 @@ void onEvent(WStype_t type, uint8_t *payload, size_t length) {
       handleControlMessage(payload, length);
       break;
     case WStype_BIN: {
-      if (!g_display) break;
-      const size_t expected = (size_t)g_display->width() * g_display->height() * sizeof(uint16_t);
-      if (length != expected) {
-        dbg.printf("relay_client: dropping %u-byte frame (expected %u)\n", (unsigned)length, (unsigned)expected);
-        break;
-      }
-      g_display->writeFrame(reinterpret_cast<const uint16_t *>(payload));
-      g_display->show();
-      g_lastFrameMs = millis();
+      // Arrived as a single frame (fin=1 on the first/only fragment) -- no
+      // reassembly needed.
+      applyFrame(payload, length);
       break;
     }
+    case WStype_FRAGMENT_BIN_START:
+      g_frameBuf.assign(payload, payload + length);
+      break;
+    case WStype_FRAGMENT:
+      g_frameBuf.insert(g_frameBuf.end(), payload, payload + length);
+      break;
+    case WStype_FRAGMENT_FIN:
+      g_frameBuf.insert(g_frameBuf.end(), payload, payload + length);
+      applyFrame(g_frameBuf.data(), g_frameBuf.size());
+      g_frameBuf.clear();
+      break;
     default:
       break;
   }

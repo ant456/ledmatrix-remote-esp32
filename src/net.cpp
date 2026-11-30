@@ -32,7 +32,7 @@ String apName;
 net::ProvState provState = net::ProvState::Booting;
 
 constexpr const char *kApPassword = "dmds3setup";
-constexpr const char *kFwVersion = "0.4.1";
+constexpr const char *kFwVersion = "0.5.3";
 constexpr const char *kDefaultOtaKey = "dmds3ota";  // change it with POST /api/otakey?old=..&new=.. (see the page)
 
 String macTag() {
@@ -113,6 +113,9 @@ small{color:var(--muted)}
 <label for="pw">Password</label><input id="pw" type="password" autocomplete="off">
 <button onclick="saveWifi()">Save and restart</button>
 <p><small>The board restarts and joins this network. If it can't, it starts its own hotspot again.</small></p></section>
+<section><h2>Factory Reset</h2>
+<p><small>Erases all saved settings (WiFi, brightness, relay host, OTA key). The board will restart into setup-hotspot mode. Use this before giving the display to someone or if you need to re-pair it.</small></p>
+<button onclick="factoryReset()" style="background:#e06060;color:#fff">Factory reset &amp; restart</button></section>
 <p id="msg"></p>
 </main><script>
 const $=id=>document.getElementById(id);
@@ -149,6 +152,7 @@ for(let i=0;i<15;i++){
 }
 $('sl').innerHTML='<option value="__manual__">Scan timed out — type manually</option>';
 }
+async function factoryReset(){if(!confirm("Factory reset this device? All saved settings will be erased and it will restart in hotspot mode."))return;$("msg").textContent=(await post("/api/factory_reset",{}))?'Resetting...':'Failed.';}
 load();scanWifi();setInterval(load,3000);
 </script></body></html>)HTML";
 
@@ -374,6 +378,15 @@ void setupRoutes() {
     p.putString("otakey", nk);
     p.end();
     r->send(200, "text/plain", "ok");
+  });
+
+  server->on("/api/factory_reset", HTTP_POST, [](AsyncWebServerRequest *r) {
+    r->send(200, "text/plain", "ok, wiping settings and restarting");
+    dbg.println("net: factory reset via HTTP");
+    prefs.begin("dmd", false);
+    prefs.clear();
+    prefs.end();
+    g_state.restartAt = millis() + 600;
   });
 
   if (routeHook) routeHook(server);

@@ -34,7 +34,7 @@ void onEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventType 
       if (!g_display) break;
       AwsFrameInfo *info = (AwsFrameInfo *)arg;
       if (info->opcode != WS_BINARY) break;  // text frames aren't a valid frame payload; ignore
-      const size_t expected = (size_t)g_display->width() * g_display->height() * sizeof(uint16_t);
+      const size_t expected = (size_t)g_display->width() * g_display->height() * 3;  // RGB888
       if (info->len != expected) {
         dbg.printf("frame_receiver: dropping %u-byte message (expected %u)\n", (unsigned)info->len,
                    (unsigned)expected);
@@ -44,8 +44,7 @@ void onEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventType 
       if (info->index + len > g_buf.size()) break;  // malformed; drop
       memcpy(g_buf.data() + info->index, data, len);
       if (info->final && info->index + len == info->len) {
-        g_display->writeFrame(reinterpret_cast<const uint16_t *>(g_buf.data()));
-        g_display->show();
+        g_display->showRGB888(g_buf.data());
         g_lastFrameMs = millis();
       }
       break;

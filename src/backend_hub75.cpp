@@ -50,3 +50,23 @@ void BackendHub75::present(const uint16_t *fb, uint8_t brightness8) {
     for (int x = 0; x < DMD_W; x++) dma_->drawPixel(x, y, row[x]);
   }
 }
+
+// Full 8-bit-per-channel path for network frames (see display.h's showRGB888()): drawPixelRGB888()
+// keeps the library's own PIXEL_COLOR_DEPTH_BITS=6 PWM precision per channel instead of first
+// rounding down to RGB565's 5/6/5 bits the way present() above has to -- this is what actually fixes
+// visible banding on smooth gradients (e.g. sky-weather's sky), not spatial dithering on the PC side,
+// since the panel can do real temporal PWM dithering here same as it always could for drawn graphics.
+void BackendHub75::presentRGB888(const uint8_t *fb888, uint8_t brightness8) {
+  if (!dma_) return;
+  if (brightness8 != lastBrightness_) {
+    dma_->setBrightness8(brightness8);
+    lastBrightness_ = brightness8;
+  }
+  for (int y = 0; y < DMD_H; y++) {
+    const uint8_t *row = fb888 + (size_t)y * DMD_W * 3;
+    for (int x = 0; x < DMD_W; x++) {
+      const uint8_t *px = row + x * 3;
+      dma_->drawPixelRGB888(x, y, px[0], px[1], px[2]);
+    }
+  }
+}

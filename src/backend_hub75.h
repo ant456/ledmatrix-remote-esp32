@@ -12,6 +12,7 @@ class BackendHub75 : public Backend {
   explicit BackendHub75(uint8_t rgbOrder = 0) : rgbOrder_(rgbOrder > 5 ? 0 : rgbOrder) {}
   bool begin() override;
   void present(const uint16_t *fb, uint8_t brightness8) override;
+  void presentRGB888(const uint8_t *fb888, uint8_t brightness8) override;
 
  private:
   MatrixPanel_I2S_DMA *dma_ = nullptr;

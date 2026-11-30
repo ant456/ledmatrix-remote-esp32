@@ -27,6 +27,18 @@ class Backend {
   virtual bool begin() = 0;
   // fb : DMD_W*DMD_H pixels RGB565, ligne par ligne. brightness8 : 0..255 (comme setBrightness8()).
   virtual void present(const uint16_t *fb, uint8_t brightness8) = 0;
+  // fb888 : DMD_W*DMD_H pixels RGB888 (3 octets/pixel, ligne par ligne) -- chemin plein precision pour
+  // les frames recues du PC (voir frame_receiver.cpp / relay_client.cpp), qui evite l'arrondi a 16 bits
+  // responsable du "banding" visible sur les degrades (ex: le fond du ciel du plugin sky-weather) --
+  // comportement par defaut : reduction vers present() pour un Backend qui ne la redefinirait pas.
+  virtual void presentRGB888(const uint8_t *fb888, uint8_t brightness8) {
+    static uint16_t tmp[DMD_W * DMD_H];
+    for (int i = 0; i < DMD_W * DMD_H; i++) {
+      uint8_t r = fb888[i * 3], g = fb888[i * 3 + 1], b = fb888[i * 3 + 2];
+      tmp[i] = (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
+    }
+    present(tmp, brightness8);
+  }
 };
 
 class Display {
@@ -39,6 +51,12 @@ class Display {
 
   bool begin();
   void show();  // envoie le framebuffer au backend
+  // Chemin direct pour une frame RGB888 recue du reseau : n'ecrit pas dans fb_ (ne touche pas au
+  // framebuffer 565 utilise par les primitives de dessin / l'ecran de provisioning), va droit au
+  // Backend en pleine precision. src : width()*height() pixels RGB888, ligne par ligne.
+  void showRGB888(const uint8_t *src) {
+    if (backend_) backend_->presentRGB888(src, brightness8_);
+  }
 
   void setBrightness8(uint8_t b) { brightness8_ = b; }
   uint8_t getBrightness8() const { return brightness8_; }
